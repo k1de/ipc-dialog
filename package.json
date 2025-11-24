@@ -1,0 +1,33 @@
+{
+    "name": "ipc-dialog",
+    "version": "1.0.0",
+    "description": "Lightweight IPC library for Node.js with bidirectional request-response pattern and optional timeout management",
+    "type": "module",
+    "main": "./dist/index.js",
+    "scripts": {
+        "dev": "npx tsc --watch",
+        "build": "npx tsc --build",
+        "start": "node ./dist/app.js",
+        "build:start": "npm run build && npm run start",
+        "clean": "node -e \"import('fs').then(fs => { fs.rmSync('dist', {recursive: true, force: true}); fs.rmSync('tsconfig.tsbuildinfo', {force: true}); })\"",
+        "degit": "node -e \"import('fs').then(fs => fs.rmSync('.git', {recursive: true, force: true}))\"",
+        "test": "npm run build && node test/test.js",
+        "prepublishOnly": "npm test"
+    },
+    "keywords": [
+        "ipc",
+        "inter-process-communication",
+        "child-process",
+        "worker",
+        "request-response",
+        "timeout",
+        "typescript",
+        "esm"
+    ],
+    "author": "tish",
+    "license": "ISC",
+    "devDependencies": {
+        "@types/node": "^24.10.1",
+        "typescript": "^5.9.3"
+    }
+}

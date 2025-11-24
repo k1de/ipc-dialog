@@ -1,0 +1,277 @@
+/** Universal IPC request system for inter-process communication */
+
+/** Process with IPC capabilities */
+export interface IPCProcess {
+    send?(message: any): void;
+    on(event: 'message', listener: (message: any) => void): any;
+}
+
+/** Base interface for any IPC message with requestId */
+export interface IPCMessage {
+    type: string;
+    requestId?: string;
+    [key: string]: any;
+}
+
+/** Options for request */
+export interface RequestOptions {
+    adaptiveTimeoutMs?: number; // Adaptive timeout in ms (default: no timeout, waits indefinitely)
+    hardTimeoutMs?: number;      // Hard timeout limit (optional)
+}
+
+/** IPC request manager with adaptive and hard timeout support */
+export class IPCManager {
+    private pendingRequests = new Map<string, {
+        resolve: (data: any) => void;
+        reject: (error: Error) => void;
+        adaptiveTimeout?: NodeJS.Timeout;
+        adaptiveTimeoutMs?: number;
+        hardTimeout?: NodeJS.Timeout;
+    }>();
+
+    /** Send request and await response */
+    async request<T = any>(
+        process: IPCProcess,
+        type: string,
+        data?: any,
+        options: RequestOptions = {}
+    ): Promise<T> {
+        const { adaptiveTimeoutMs, hardTimeoutMs } = options;
+
+        const requestId = this.generateRequestId();
+
+        return new Promise((resolve, reject) => {
+            const pending: {
+                resolve: (data: any) => void;
+                reject: (error: Error) => void;
+                adaptiveTimeout?: NodeJS.Timeout;
+                adaptiveTimeoutMs?: number;
+                hardTimeout?: NodeJS.Timeout;
+            } = {
+                resolve,
+                reject,
+            };
+
+            if (adaptiveTimeoutMs !== undefined) {
+                pending.adaptiveTimeoutMs = adaptiveTimeoutMs;
+                pending.adaptiveTimeout = this.createAdaptiveTimeout(requestId, adaptiveTimeoutMs, reject);
+            }
+
+            if (hardTimeoutMs) {
+                pending.hardTimeout = setTimeout(() => {
+                    this.cleanup(requestId);
+                    reject(new Error(`Hard timeout: request ${requestId} exceeded ${hardTimeoutMs}ms`));
+                }, hardTimeoutMs);
+            }
+
+            this.pendingRequests.set(requestId, pending);
+
+            if (!process.send) {
+                this.cleanup(requestId);
+                reject(new Error('Process does not support IPC'));
+                return;
+            }
+
+            process.send({ type, requestId, ...data });
+        });
+    }
+
+    /** Handle incoming message (response or ping) */
+    handleMessage(message: IPCMessage): boolean {
+        const { requestId, type } = message;
+        if (!requestId) return false;
+
+        const pending = this.pendingRequests.get(requestId);
+        if (!pending) return false;
+
+        if (type === 'ping') {
+            if (pending.adaptiveTimeout && pending.adaptiveTimeoutMs !== undefined) {
+                clearTimeout(pending.adaptiveTimeout);
+                pending.adaptiveTimeout = this.createAdaptiveTimeout(
+                    requestId,
+                    pending.adaptiveTimeoutMs,
+                    pending.reject
+                );
+            }
+            return true;
+        }
+
+        this.cleanup(requestId);
+        pending.resolve(message);
+        return true;
+    }
+
+    private createAdaptiveTimeout(
+        requestId: string,
+        ms: number,
+        reject: (error: Error) => void
+    ): NodeJS.Timeout {
+        return setTimeout(() => {
+            this.cleanup(requestId);
+            reject(new Error(`Adaptive timeout: request ${requestId} exceeded ${ms}ms without processing signal`));
+        }, ms);
+    }
+
+    private cleanup(requestId: string): void {
+        const pending = this.pendingRequests.get(requestId);
+        if (pending) {
+            if (pending.adaptiveTimeout) clearTimeout(pending.adaptiveTimeout);
+            if (pending.hardTimeout) clearTimeout(pending.hardTimeout);
+            this.pendingRequests.delete(requestId);
+        }
+    }
+
+    private generateRequestId(): string {
+        return `req_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+    }
+}
+
+/** Wrapper for IPC process communication with convenient API for requests */
+export class IPCWrapper {
+    private ipcManager = new IPCManager();
+    private defaultAdaptiveTimeoutMs?: number;
+    private defaultHardTimeoutMs?: number;
+    /** Optional identifier for user-side tracking */
+    public readonly id?: string;
+
+    constructor(
+        public process: IPCProcess,
+        options?: {
+            id?: string;
+            adaptiveTimeoutMs?: number;
+            hardTimeoutMs?: number;
+        }
+    ) {
+        if (options?.id !== undefined) {
+            this.id = options.id;
+        }
+        if (options?.adaptiveTimeoutMs !== undefined) {
+            this.defaultAdaptiveTimeoutMs = options.adaptiveTimeoutMs;
+        }
+        if (options?.hardTimeoutMs !== undefined) {
+            this.defaultHardTimeoutMs = options.hardTimeoutMs;
+        }
+
+        this.process.on('message', (msg: IPCMessage) => {
+            this.ipcManager.handleMessage(msg);
+        });
+    }
+
+    /** Send request and await response */
+    async request<T = any>(
+        type: string,
+        data?: any,
+        options?: RequestOptions
+    ): Promise<T> {
+        let adaptiveTimeoutMs = options?.adaptiveTimeoutMs;
+        let hardTimeoutMs = options?.hardTimeoutMs;
+
+        // Handle null and Infinity as "no timeout"
+        if (adaptiveTimeoutMs === null || adaptiveTimeoutMs === Infinity) {
+            adaptiveTimeoutMs = undefined;
+        } else if (adaptiveTimeoutMs === undefined) {
+            // Use default if not specified in options
+            adaptiveTimeoutMs = this.defaultAdaptiveTimeoutMs;
+        }
+
+        if (hardTimeoutMs === null || hardTimeoutMs === Infinity) {
+            hardTimeoutMs = undefined;
+        } else if (hardTimeoutMs === undefined) {
+            hardTimeoutMs = this.defaultHardTimeoutMs;
+        }
+
+        const requestOptions: RequestOptions = {};
+        if (adaptiveTimeoutMs !== undefined) {
+            requestOptions.adaptiveTimeoutMs = adaptiveTimeoutMs;
+        }
+        if (hardTimeoutMs !== undefined) {
+            requestOptions.hardTimeoutMs = hardTimeoutMs;
+        }
+
+        return this.ipcManager.request<T>(this.process, type, data, requestOptions);
+    }
+
+    /** Send regular message (not a request) */
+    send(message: any): void {
+        this.process.send?.(message);
+    }
+
+    /** Send typed message by type and data */
+    message(type: string, data?: any): void {
+        this.process.send?.({ type, ...data });
+    }
+}
+
+/**
+ * IPC message handler on the Worker process side
+ * Automatically sends ping for requests with requestId (if pingIntervalMs is set)
+ */
+export class IPCResponder {
+    private requestHandlers = new Map<string, (message: IPCMessage) => any>();
+    private messageHandlers = new Map<string, (message: any) => any>();
+    private pingIntervalMs?: number;
+
+    constructor(options?: { pingIntervalMs?: number }) {
+        if (options?.pingIntervalMs !== undefined) {
+            this.pingIntervalMs = options.pingIntervalMs;
+        }
+
+        process.on('message', (msg: any) => {
+            if (msg.requestId) {
+                void this.handleRequest(msg);
+            } else {
+                void this.handleMessage(msg);
+            }
+        });
+    }
+
+    /** Register IPC request handler (Request-Response with ping) */
+    onRequest(type: string, handler: (message: IPCMessage) => any): this {
+        this.requestHandlers.set(type, handler);
+        return this;
+    }
+
+    /** Register regular message handler (Fire-and-forget) */
+    onMessage(type: string, handler: (message: any) => any): this {
+        this.messageHandlers.set(type, handler);
+        return this;
+    }
+
+    /** Remove request handler */
+    offRequest(type: string): this {
+        this.requestHandlers.delete(type);
+        return this;
+    }
+
+    /** Remove message handler */
+    offMessage(type: string): this {
+        this.messageHandlers.delete(type);
+        return this;
+    }
+
+    private async handleRequest(message: IPCMessage): Promise<void> {
+        const handler = this.requestHandlers.get(message.type);
+        if (!handler) return;
+
+        let interval: NodeJS.Timeout | undefined;
+
+        if (this.pingIntervalMs !== undefined) {
+            interval = setInterval(() => {
+                process.send?.({ type: 'ping', requestId: message.requestId });
+            }, this.pingIntervalMs);
+        }
+
+        try {
+            const result = await Promise.resolve(handler(message));
+            process.send?.({ ...result, requestId: message.requestId });
+        } finally {
+            if (interval) clearInterval(interval);
+        }
+    }
+
+    private async handleMessage(message: any): Promise<void> {
+        const handler = this.messageHandlers.get(message.type);
+        if (!handler) return;
+        await Promise.resolve(handler(message));
+    }
+}
