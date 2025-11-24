@@ -7,8 +7,7 @@ Lightweight IPC library for Node.js with bidirectional request-response pattern 
 -   Bidirectional request-response (parent ↔ worker)
 -   Optional adaptive timeout with ping extension
 -   Fire-and-forget messaging
--   Full TypeScript support
--   Zero runtime dependencies
+-   TypeScript support
 
 ## Installation
 
@@ -19,6 +18,7 @@ npm install ipc-dialog
 ## Quick Start
 
 **Parent:**
+
 ```typescript
 import { fork } from 'child_process';
 import { IPCWrapper } from 'ipc-dialog';
@@ -29,6 +29,7 @@ console.log(result); // { result: 84 }
 ```
 
 **Worker:**
+
 ```typescript
 import { IPCResponder } from 'ipc-dialog';
 
@@ -39,6 +40,7 @@ responder.onRequest('task', async (msg) => {
 ```
 
 **Worker → Parent:**
+
 ```typescript
 import { IPCWrapper } from 'ipc-dialog';
 
@@ -52,20 +54,24 @@ const data = await parent.request('getData', { id: 123 });
 
 ```typescript
 new IPCWrapper(process: IPCProcess, options?: {
-    id?: string;
-    adaptiveTimeoutMs?: number;
-    hardTimeoutMs?: number;
+    id?: string;                        // default: 'NOID'
+    adaptiveTimeoutMs?: number | null;  // null/Infinity = infinite
+    hardTimeoutMs?: number | null;      // null/Infinity = infinite
 })
 
 request<T>(type, data?, options?): Promise<T>
 send(message)
 message(type, data?)
+process: T  // Full access to ChildProcess/Worker methods
+id: string  // Always set (default: 'NOID')
 ```
 
 ### `IPCResponder`
 
 ```typescript
-new IPCResponder(options?: { pingIntervalMs?: number })
+new IPCResponder(options?: {
+    pingIntervalMs?: number | null;  // null/0 = disable
+})
 
 onRequest(type, handler)
 onMessage(type, handler)
@@ -73,13 +79,10 @@ offRequest(type)
 offMessage(type)
 ```
 
-### `RequestOptions`
+### Types
 
 ```typescript
-{
-    adaptiveTimeoutMs?: number;  // null/Infinity = infinite
-    hardTimeoutMs?: number;
-}
+import type { IPCMessage, IPCProcess, IPCWrapperOptions, IPCResponderOptions } from 'ipc-dialog';
 ```
 
 ## License

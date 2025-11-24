@@ -36,7 +36,7 @@ async function testBasicRequest() {
         throw new Error('Echo test failed');
     }
 
-    worker.kill();
+    wrapper.process.kill();
     console.log('  ✓ Basic request-response works\n');
 }
 
@@ -55,7 +55,7 @@ async function testAdaptiveTimeout() {
         throw new Error('Slow task test failed');
     }
 
-    worker.kill();
+    wrapper.process.kill();
     console.log('  ✓ Adaptive timeout works with ping\n');
 }
 
@@ -69,14 +69,14 @@ async function testTimeoutError() {
     try {
         // Request slow task (3 seconds) with short timeout (1 second)
         await wrapper.request('slow', { delay: 3000 }, { adaptiveTimeoutMs: 1000 });
-        worker.kill();
+        wrapper.process.kill();
         throw new Error('Should have thrown timeout error');
     } catch (error) {
         if (!error.message.includes('Adaptive timeout')) {
-            worker.kill();
+            wrapper.process.kill();
             throw new Error('Expected adaptive timeout error, got: ' + error.message);
         }
-        worker.kill();
+        wrapper.process.kill();
         console.log('  ✓ Timeout error thrown correctly\n');
     }
 }
@@ -92,7 +92,7 @@ async function testFireAndForget() {
 
     await new Promise(resolve => setTimeout(resolve, 100));
 
-    worker.kill();
+    wrapper.process.kill();
     console.log('  ✓ Fire-and-forget message sent\n');
 }
 
@@ -109,7 +109,7 @@ async function testInfiniteWait() {
         throw new Error('Instant test failed');
     }
 
-    worker.kill();
+    wrapper.process.kill();
     console.log('  ✓ Request without timeout works\n');
 }
 
@@ -154,7 +154,7 @@ async function testDefaultTimeouts() {
         throw new Error('Disable timeout with Infinity test failed');
     }
 
-    worker.kill();
+    wrapper.process.kill();
     console.log('  ✓ Default timeouts work correctly\n');
 }
 

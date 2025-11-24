@@ -1,10 +1,10 @@
 /** Universal IPC request system for inter-process communication */
 
-/** Process with IPC capabilities */
-export interface IPCProcess {
-    send?(message: any): void;
-    on(event: 'message', listener: (message: any) => void): any;
-}
+import type { ChildProcess } from 'child_process';
+import type { Worker } from 'worker_threads';
+
+/** Supported process types for IPC communication */
+export type IPCProcess = ChildProcess | Worker | NodeJS.Process;
 
 /** Base interface for any IPC message with requestId */
 export interface IPCMessage {
@@ -15,8 +15,29 @@ export interface IPCMessage {
 
 /** Options for request */
 export interface RequestOptions {
-    adaptiveTimeoutMs?: number; // Adaptive timeout in ms (default: no timeout, waits indefinitely)
-    hardTimeoutMs?: number;      // Hard timeout limit (optional)
+    adaptiveTimeoutMs?: number | null; // Adaptive timeout in ms (default: no timeout, waits indefinitely). null/Infinity = infinite wait
+    hardTimeoutMs?: number | null;      // Hard timeout limit (optional). null/Infinity = infinite wait
+}
+
+/** Options for IPCWrapper constructor */
+export interface IPCWrapperOptions {
+    id?: string;                        // Optional identifier (default: 'NOID')
+    adaptiveTimeoutMs?: number | null;  // Default adaptive timeout for all requests
+    hardTimeoutMs?: number | null;      // Default hard timeout for all requests
+}
+
+/** Options for IPCResponder constructor */
+export interface IPCResponderOptions {
+    pingIntervalMs?: number | null;     // Ping interval in ms (null/0 = disable ping)
+}
+
+/** Helper to send message to any supported process type */
+function sendToProcess(process: IPCProcess, message: any): void {
+    if ('send' in process && typeof process.send === 'function') {
+        process.send(message);
+    } else if ('postMessage' in process && typeof process.postMessage === 'function') {
+        process.postMessage(message);
+    }
 }
 
 /** IPC request manager with adaptive and hard timeout support */
@@ -30,12 +51,12 @@ export class IPCManager {
     }>();
 
     /** Send request and await response */
-    async request<T = any>(
-        process: IPCProcess,
+    async request<TResponse = any, TProcess extends IPCProcess = IPCProcess>(
+        process: TProcess,
         type: string,
         data?: any,
         options: RequestOptions = {}
-    ): Promise<T> {
+    ): Promise<TResponse> {
         const { adaptiveTimeoutMs, hardTimeoutMs } = options;
 
         const requestId = this.generateRequestId();
@@ -52,12 +73,12 @@ export class IPCManager {
                 reject,
             };
 
-            if (adaptiveTimeoutMs !== undefined) {
+            if (adaptiveTimeoutMs !== undefined && adaptiveTimeoutMs !== null && isFinite(adaptiveTimeoutMs)) {
                 pending.adaptiveTimeoutMs = adaptiveTimeoutMs;
                 pending.adaptiveTimeout = this.createAdaptiveTimeout(requestId, adaptiveTimeoutMs, reject);
             }
 
-            if (hardTimeoutMs) {
+            if (hardTimeoutMs !== undefined && hardTimeoutMs !== null && isFinite(hardTimeoutMs)) {
                 pending.hardTimeout = setTimeout(() => {
                     this.cleanup(requestId);
                     reject(new Error(`Hard timeout: request ${requestId} exceeded ${hardTimeoutMs}ms`));
@@ -66,13 +87,7 @@ export class IPCManager {
 
             this.pendingRequests.set(requestId, pending);
 
-            if (!process.send) {
-                this.cleanup(requestId);
-                reject(new Error('Process does not support IPC'));
-                return;
-            }
-
-            process.send({ type, requestId, ...data });
+            sendToProcess(process, { type, requestId, ...data });
         });
     }
 
@@ -127,28 +142,22 @@ export class IPCManager {
 }
 
 /** Wrapper for IPC process communication with convenient API for requests */
-export class IPCWrapper {
+export class IPCWrapper<T extends IPCProcess = IPCProcess> {
     private ipcManager = new IPCManager();
     private defaultAdaptiveTimeoutMs?: number;
     private defaultHardTimeoutMs?: number;
-    /** Optional identifier for user-side tracking */
-    public readonly id?: string;
+    /** Identifier for user-side tracking (default: 'NOID') */
+    public readonly id: string;
 
     constructor(
-        public process: IPCProcess,
-        options?: {
-            id?: string;
-            adaptiveTimeoutMs?: number;
-            hardTimeoutMs?: number;
-        }
+        public process: T,
+        options?: IPCWrapperOptions
     ) {
-        if (options?.id !== undefined) {
-            this.id = options.id;
-        }
-        if (options?.adaptiveTimeoutMs !== undefined) {
+        this.id = options?.id ?? 'NOID';
+        if (options?.adaptiveTimeoutMs !== undefined && options?.adaptiveTimeoutMs !== null) {
             this.defaultAdaptiveTimeoutMs = options.adaptiveTimeoutMs;
         }
-        if (options?.hardTimeoutMs !== undefined) {
+        if (options?.hardTimeoutMs !== undefined && options?.hardTimeoutMs !== null) {
             this.defaultHardTimeoutMs = options.hardTimeoutMs;
         }
 
@@ -193,12 +202,12 @@ export class IPCWrapper {
 
     /** Send regular message (not a request) */
     send(message: any): void {
-        this.process.send?.(message);
+        sendToProcess(this.process, message);
     }
 
     /** Send typed message by type and data */
     message(type: string, data?: any): void {
-        this.process.send?.({ type, ...data });
+        sendToProcess(this.process, { type, ...data });
     }
 }
 
@@ -211,8 +220,8 @@ export class IPCResponder {
     private messageHandlers = new Map<string, (message: any) => any>();
     private pingIntervalMs?: number;
 
-    constructor(options?: { pingIntervalMs?: number }) {
-        if (options?.pingIntervalMs !== undefined) {
+    constructor(options?: IPCResponderOptions) {
+        if (options?.pingIntervalMs !== undefined && options?.pingIntervalMs !== null) {
             this.pingIntervalMs = options.pingIntervalMs;
         }
 
@@ -255,7 +264,7 @@ export class IPCResponder {
 
         let interval: NodeJS.Timeout | undefined;
 
-        if (this.pingIntervalMs !== undefined) {
+        if (this.pingIntervalMs !== undefined && this.pingIntervalMs > 0) {
             interval = setInterval(() => {
                 process.send?.({ type: 'ping', requestId: message.requestId });
             }, this.pingIntervalMs);
