@@ -1,6 +1,6 @@
 import { IPCResponder } from '../dist/index.js';
 
-const responder = new IPCResponder({ pingIntervalMs: 1000 });
+const responder = new IPCResponder(process, { pingIntervalMs: 1000 });
 
 // Echo handler - instant response
 responder.onRequest('echo', (message) => {
@@ -30,6 +30,20 @@ responder.onRequest('slow', async (message) => {
 // Fire-and-forget message handler
 responder.onMessage('notify', (message) => {
     console.log('  Worker received notification:', message.status);
+});
+
+// Worker-to-parent request handler
+responder.onRequest('requestFromParent', async (message) => {
+    const { IPCWrapper } = await import('../dist/index.js');
+    const parent = new IPCWrapper(process);
+
+    // Send request to parent
+    const parentData = await parent.request('getDataFromParent', { workerId: message.workerId }, { adaptiveTimeoutMs: 3000 });
+
+    return {
+        type: 'worker-received-parent-data',
+        parentData: parentData.data
+    };
 });
 
 console.log('Worker ready');

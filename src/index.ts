@@ -215,17 +215,20 @@ export class IPCWrapper<T extends IPCProcess = IPCProcess> {
  * IPC message handler on the Worker process side
  * Automatically sends ping for requests with requestId (if pingIntervalMs is set)
  */
-export class IPCResponder {
+export class IPCResponder<T extends IPCProcess = IPCProcess> {
     private requestHandlers = new Map<string, (message: IPCMessage) => any>();
     private messageHandlers = new Map<string, (message: any) => any>();
     private pingIntervalMs?: number;
 
-    constructor(options?: IPCResponderOptions) {
+    constructor(
+        public process: T,
+        options?: IPCResponderOptions
+    ) {
         if (options?.pingIntervalMs !== undefined && options?.pingIntervalMs !== null) {
             this.pingIntervalMs = options.pingIntervalMs;
         }
 
-        process.on('message', (msg: any) => {
+        this.process.on('message', (msg: any) => {
             if (msg.requestId) {
                 void this.handleRequest(msg);
             } else {
@@ -266,13 +269,13 @@ export class IPCResponder {
 
         if (this.pingIntervalMs !== undefined && this.pingIntervalMs > 0) {
             interval = setInterval(() => {
-                process.send?.({ type: 'ping', requestId: message.requestId });
+                sendToProcess(this.process, { type: 'ping', requestId: message.requestId });
             }, this.pingIntervalMs);
         }
 
         try {
             const result = await Promise.resolve(handler(message));
-            process.send?.({ ...result, requestId: message.requestId });
+            sendToProcess(this.process, { ...result, requestId: message.requestId });
         } finally {
             if (interval) clearInterval(interval);
         }

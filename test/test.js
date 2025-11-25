@@ -14,6 +14,7 @@ async function runTests() {
         await testFireAndForget();
         await testInfiniteWait();
         await testDefaultTimeouts();
+        await testWorkerToParent();
 
         console.log('\n✅ All tests passed!');
         process.exit(0);
@@ -156,6 +157,34 @@ async function testDefaultTimeouts() {
 
     wrapper.process.kill();
     console.log('  ✓ Default timeouts work correctly\n');
+}
+
+async function testWorkerToParent() {
+    console.log('Test 7: Worker-to-Parent request');
+
+    const { IPCWrapper } = await import('../dist/index.js');
+    const worker = fork(join(__dirname, 'worker.js'));
+    const wrapper = new IPCWrapper(worker, { id: 'test-worker', adaptiveTimeoutMs: 5000 });
+
+    // Setup parent responder to handle requests from worker
+    const { IPCResponder } = await import('../dist/index.js');
+    const parentResponder = new IPCResponder(worker, { pingIntervalMs: 1000 });
+    parentResponder.onRequest('getDataFromParent', (message) => {
+        return {
+            type: 'parent-data',
+            data: `Parent data for ${message.workerId}`
+        };
+    });
+
+    // Request worker to send request back to parent
+    const result = await wrapper.request('requestFromParent', { workerId: 'worker-1' }, { adaptiveTimeoutMs: 5000 });
+
+    if (result.type !== 'worker-received-parent-data' || !result.parentData) {
+        throw new Error('Worker-to-parent test failed');
+    }
+
+    wrapper.process.kill();
+    console.log('  ✓ Worker-to-parent request works\n');
 }
 
 runTests();

@@ -33,7 +33,7 @@ console.log(result); // { result: 84 }
 ```typescript
 import { IPCResponder } from 'ipc-dialog';
 
-const responder = new IPCResponder();
+const responder = new IPCResponder(process);
 responder.onRequest('task', async (msg) => {
     return { result: msg.value * 2 };
 });
@@ -42,10 +42,17 @@ responder.onRequest('task', async (msg) => {
 **Worker → Parent:**
 
 ```typescript
-import { IPCWrapper } from 'ipc-dialog';
+import { IPCWrapper, IPCResponder } from 'ipc-dialog';
 
+// In worker: send request to parent
 const parent = new IPCWrapper(process);
 const data = await parent.request('getData', { id: 123 });
+
+// In parent: handle requests from worker
+const parentResponder = new IPCResponder(worker);
+parentResponder.onRequest('getData', (msg) => {
+    return { data: [1, 2, 3] };
+});
 ```
 
 ## API
@@ -69,7 +76,7 @@ id: string  // Always set (default: 'NOID')
 ### `IPCResponder`
 
 ```typescript
-new IPCResponder(options?: {
+new IPCResponder(process: IPCProcess, options?: {
     pingIntervalMs?: number | null;  // null/0 = disable
 })
 
@@ -77,6 +84,7 @@ onRequest(type, handler)
 onMessage(type, handler)
 offRequest(type)
 offMessage(type)
+process: T  // The process being listened to
 ```
 
 ### Types
