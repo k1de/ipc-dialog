@@ -169,10 +169,10 @@ async function testWorkerToParent() {
     // Setup parent responder to handle requests from worker
     const { IPCResponder } = await import('../dist/index.js');
     const parentResponder = new IPCResponder(worker, { pingIntervalMs: 1000 });
-    parentResponder.onRequest('getDataFromParent', (message) => {
+    parentResponder.onRequest('getDataFromParent', (data) => {
         return {
             type: 'parent-data',
-            data: `Parent data for ${message.workerId}`
+            data: `Parent data for ${data.workerId}`
         };
     });
 

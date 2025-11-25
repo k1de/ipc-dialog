@@ -87,7 +87,7 @@ export class IPCManager {
 
             this.pendingRequests.set(requestId, pending);
 
-            sendToProcess(process, { type, requestId, ...data });
+            sendToProcess(process, { type, requestId, data });
         });
     }
 
@@ -112,7 +112,7 @@ export class IPCManager {
         }
 
         this.cleanup(requestId);
-        pending.resolve(message);
+        pending.resolve(message.data);
         return true;
     }
 
@@ -207,7 +207,7 @@ export class IPCWrapper<T extends IPCProcess = IPCProcess> {
 
     /** Send typed message by type and data */
     message(type: string, data?: any): void {
-        sendToProcess(this.process, { type, ...data });
+        sendToProcess(this.process, { type, data });
     }
 }
 
@@ -274,8 +274,8 @@ export class IPCResponder<T extends IPCProcess = IPCProcess> {
         }
 
         try {
-            const result = await Promise.resolve(handler(message));
-            sendToProcess(this.process, { ...result, requestId: message.requestId });
+            const result = await Promise.resolve(handler(message.data));
+            sendToProcess(this.process, { type: 'response', data: result, requestId: message.requestId });
         } finally {
             if (interval) clearInterval(interval);
         }
@@ -284,6 +284,6 @@ export class IPCResponder<T extends IPCProcess = IPCProcess> {
     private async handleMessage(message: any): Promise<void> {
         const handler = this.messageHandlers.get(message.type);
         if (!handler) return;
-        await Promise.resolve(handler(message));
+        await Promise.resolve(handler(message.data));
     }
 }

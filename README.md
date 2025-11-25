@@ -34,8 +34,8 @@ console.log(result); // { result: 84 }
 import { IPCResponder } from 'ipc-dialog';
 
 const responder = new IPCResponder(process);
-responder.onRequest('task', async (msg) => {
-    return { result: msg.value * 2 };
+responder.onRequest('task', async (data) => {
+    return { result: data.value * 2 };
 });
 ```
 
@@ -50,7 +50,7 @@ const data = await parent.request('getData', { id: 123 });
 
 // In parent: handle requests from worker
 const parentResponder = new IPCResponder(worker);
-parentResponder.onRequest('getData', (msg) => {
+parentResponder.onRequest('getData', (data) => {
     return { data: [1, 2, 3] };
 });
 ```
