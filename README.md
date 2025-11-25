@@ -80,11 +80,13 @@ new IPCResponder(process: IPCProcess, options?: {
     pingIntervalMs?: number | null;  // null/0 = disable
 })
 
-onRequest(type, handler)
-onMessage(type, handler)
+onRequest(type, handler: (data: any) => any)
+onMessage(type, handler: (data: any) => any)
 offRequest(type)
 offMessage(type)
 process: T  // The process being listened to
+
+// Tip: Type your data inline: handler: (data: YourInterface) => ...
 ```
 
 ### Types

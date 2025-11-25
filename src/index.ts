@@ -10,7 +10,7 @@ export type IPCProcess = ChildProcess | Worker | NodeJS.Process;
 export interface IPCMessage {
     type: string;
     requestId?: string;
-    [key: string]: any;
+    data?: any;
 }
 
 /** Options for request */
@@ -216,8 +216,8 @@ export class IPCWrapper<T extends IPCProcess = IPCProcess> {
  * Automatically sends ping for requests with requestId (if pingIntervalMs is set)
  */
 export class IPCResponder<T extends IPCProcess = IPCProcess> {
-    private requestHandlers = new Map<string, (message: IPCMessage) => any>();
-    private messageHandlers = new Map<string, (message: any) => any>();
+    private requestHandlers = new Map<string, (data: any) => any>();
+    private messageHandlers = new Map<string, (data: any) => any>();
     private pingIntervalMs?: number;
 
     constructor(
@@ -238,13 +238,13 @@ export class IPCResponder<T extends IPCProcess = IPCProcess> {
     }
 
     /** Register IPC request handler (Request-Response with ping) */
-    onRequest(type: string, handler: (message: IPCMessage) => any): this {
+    onRequest(type: string, handler: (data: any) => any): this {
         this.requestHandlers.set(type, handler);
         return this;
     }
 
     /** Register regular message handler (Fire-and-forget) */
-    onMessage(type: string, handler: (message: any) => any): this {
+    onMessage(type: string, handler: (data: any) => any): this {
         this.messageHandlers.set(type, handler);
         return this;
     }
